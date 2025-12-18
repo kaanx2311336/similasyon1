@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Network Simülasyonu</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        slate: {
+                            850: '#151e2e'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --primary: #3b82f6;
+            --accent: #8b5cf6;
+            --success: #10b981;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: #f8fafc;
+            font-family: 'Outfit', sans-serif;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            /* Mobile first: column layout */
+        }
+
+        /* Responsive Sidebar */
+        .sidebar {
+            background: rgba(30, 41, 59, 0.95);
+            backdrop-filter: blur(12px);
+            border-right: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            flex-direction: column;
+            z-index: 50;
+            transition: transform 0.3s ease;
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            width: 300px;
+            transform: translateX(-100%);
+            /* Hidden on mobile by default */
+        }
+
+        /* Desktop Sidebar Override */
+        @media (min-width: 768px) {
+            body {
+                flex-direction: row;
+            }
+
+            .sidebar {
+                position: relative;
+                transform: translateX(0);
+                width: 320px;
+                background: rgba(30, 41, 59, 0.5);
+            }
+
+            .mobile-toggle {
+                display: none;
+            }
+        }
+
+        .sidebar.active {
+            transform: translateX(0);
+        }
+
+        /* Tree Area */
+        .main-stage {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            /* Handle generic scroll via drag */
+            background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+            display: flex;
+            align-items: flex-start;
+            /* Tree starts at top */
+            justify-content: center;
+            cursor: grab;
+            touch-action: none;
+            /* Important for custom drag on mobile */
+        }
+
+        .main-stage:active {
+            cursor: grabbing;
+        }
+
+        /* Tree Container for transform */
+        #treeContainer {
+            transform-origin: top center;
+            transition: transform 0.1s ease-out;
+            padding: 50px;
+            min-width: min-content;
+            /* Ensure container grows with tree */
+        }
+
+        /* Tree Construction CSS */
+        .tree ul {
+            padding-top: 20px;
+            position: relative;
+            display: flex;
+            justify-content: center;
+        }
+
+        .tree li {
+            float: left;
+            text-align: center;
+            list-style-type: none;
+            position: relative;
+            padding: 20px 5px 0 5px;
+        }
+
+        /* Connecting Lines */
+        .tree li::before,
+        .tree li::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: 50%;
+            border-top: 2px solid var(--primary);
+            width: 50%;
+            height: 20px;
+            opacity: 0.3;
+        }
+
+        .tree li::after {
+            right: auto;
+            left: 50%;
+            border-left: 2px solid var(--primary);
+        }
+
+        .tree li:only-child::after,
+        .tree li:only-child::before {
+            display: none;
+        }
+
+        .tree li:only-child {
+            padding-top: 0;
+        }
+
+        .tree li:first-child::before,
+        .tree li:last-child::after {
+            border: 0 none;
+        }
+
+        .tree li:last-child::before {
+            border-right: 2px solid var(--primary);
+            border-radius: 0 5px 0 0;
+        }
+
+        .tree li:first-child::after {
+            border-radius: 5px 0 0 0;
+        }
+
+        .tree ul ul::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 50%;
+            border-left: 2px solid var(--primary);
+            width: 0;
+            height: 20px;
+            opacity: 0.3;
+        }
+
+        /* Node Styling */
+        .node {
+            display: inline-block;
+            padding: 8px 12px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #1e293b, #0f172a);
+            border: 1px solid var(--primary);
+            color: white;
+            min-width: 80px;
+            position: relative;
+            z-index: 10;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);
+            user-select: none;
+        }
+
+        /* Mobile optimization: prevent accidental clicks while dragging */
+        .is-dragging .node {
+            pointer-events: none;
+        }
+
+        .node.admin {
+            border-color: var(--accent);
+            background: linear-gradient(135deg, #4c1d95, #2e1065);
+        }
+
+        .node .name {
+            font-weight: 600;
+            font-size: 0.8rem;
+            white-space: nowrap;
+        }
+
+        .node .balance {
+            font-size: 0.75rem;
+            color: var(--success);
+            font-weight: bold;
+            margin-top: 2px;
+        }
+
+        .node .add-btn {
+            position: absolute;
+            bottom: -10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--success);
+            color: black;
+            font-size: 14px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: 0.2s;
+            cursor: pointer;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Always show add btn on touch devices or hover */
+        .node:hover .add-btn,
+        .node:active .add-btn {
+            opacity: 1;
+            bottom: -10px;
+        }
+
+        @media (hover: none) {
+            .node .add-btn {
+                opacity: 1;
+                bottom: -10px;
+            }
+        }
+
+        /* Logs */
+        .log-entry {
+            font-size: 0.75rem;
+            padding: 8px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            animation: slideIn 0.3s ease;
+        }
+
+        .log-entry span.money {
+            color: var(--success);
+            font-weight: bold;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        /* Mobile Controls */
+        .mobile-controls {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 40;
+        }
+
+        .fab-btn {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: var(--primary);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+            border: none;
+            outline: none;
+            cursor: pointer;
+        }
+
+        .overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 45;
+            display: none;
+        }
+
+        .overlay.active {
+            display: block;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- Mobile Header / Toggle -->
+    <div class="mobile-toggle absolute top-4 left-4 z-50 md:hidden">
+        <button onclick="toggleSidebar()"
+            class="bg-slate-800 border border-slate-600 p-2 rounded-lg text-white shadow-lg">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24"
+                stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+        </button>
+    </div>
+
+    <div class="overlay md:hidden" id="overlay" onclick="toggleSidebar()"></div>
+
+    <!-- Sidebar Controls -->
+    <div class="sidebar p-4 md:p-6 flex flex-col gap-4 text-sm" id="sidebar">
+        <div>
+            <div class="flex justify-between items-center">
+                <h1
+                    class="text-xl md:text-2xl font-bold bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">
+                    Simülasyon</h1>
+                <button onclick="toggleSidebar()" class="md:hidden text-slate-400 hover:text-white">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24"
+                        stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+            <p class="text-xs text-slate-400 mt-1">Hiyerarşik kazanç sistemi</p>
+        </div>
+
+        <!-- Settings Group -->
+        <div class="space-y-3">
+            <div class="bg-slate-800/50 p-3 rounded-xl border border-slate-700">
+                <label class="text-[10px] text-slate-400 uppercase tracking-wider font-bold mb-1 block">Giriş
+                    Ücreti</label>
+                <div class="flex items-center gap-2">
+                    <input type="number" id="entryFee" value="1000"
+                        class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-sm focus:border-blue-500 focus:outline-none transition">
+                    <span class="text-xs text-slate-500">Kr</span>
+                </div>
+            </div>
+
+            <div class="bg-slate-800/50 p-3 rounded-xl border border-slate-700">
+                <label class="text-[10px] text-slate-400 uppercase tracking-wider font-bold mb-1 block">Otomatik
+                    Simülasyon</label>
+                <div class="flex gap-2 mb-2">
+                    <input type="number" id="autoCount" value="1000"
+                        class="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-sm text-center">
+                    <button onclick="runAutoSimulation()" id="autoBtn"
+                        class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-1 rounded text-xs font-bold transition">Başlat</button>
+                </div>
+                <p class="text-[10px] text-slate-500">Belirtilen sayıda rastgele kullanıcıyı sisteme ekler. (Mevcut
+                    ağaca dağıtır)</p>
+            </div>
+        </div>
+
+        <div class="flex-1 bg-slate-800/30 rounded-xl border border-slate-700 p-4 space-y-4">
+            <h3 class="text-xs font-bold text-slate-300 uppercase border-b border-slate-700 pb-2">Genel Durum</h3>
+
+            <div>
+                <div class="text-[10px] text-slate-500 uppercase tracking-widest">Toplam Üye</div>
+                <div class="text-3xl font-light text-white" id="statMembers">1</div>
+            </div>
+
+            <div>
+                <div class="text-[10px] text-slate-500 uppercase tracking-widest">Dağıtılan Miktar</div>
+                <div class="text-2xl font-light text-green-400" id="statDistributed">0 Kr</div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 pt-2">
+                <div class="bg-slate-900/50 p-3 rounded-lg border border-slate-700/50">
+                    <div class="text-[10px] text-purple-400 font-bold mb-1">Admin Kasa</div>
+                    <div class="text-sm text-white truncate" id="statAdmin">0</div>
+                </div>
+                <div class="bg-slate-900/50 p-3 rounded-lg border border-slate-700/50">
+                    <div class="text-[10px] text-blue-400 font-bold mb-1">Derinlik</div>
+                    <div class="text-sm text-white" id="statDepth">0</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Visualization Area -->
+    <div class="main-stage" id="dragArea">
+        <div id="treeContainer">
+            <div class="tree" id="treeRoot">
+                <!-- Tree Generated Here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Zoom Controls for Mobile/Desktop -->
+    <div class="mobile-controls">
+        <button class="fab-btn" onclick="zoom(0.1)">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24"
+                stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
+        </button>
+        <button class="fab-btn" onclick="zoom(-0.1)">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24"
+                stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4" />
+            </svg>
+        </button>
+        <button class="fab-btn bg-slate-700" onclick="resetView()">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24"
+                stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+            </svg>
+        </button>
+    </div>
+
+    <script>
+        // --- DATA MODEL ---
+        // Optimization: Flat map for faster lookups
+        let userMap = new Map();
+        let users = []; // Keep hierarchical structure for rendering start
+        let nextId = 2;
+        let totalDistributedMoney = 0;
+        let maxDepth = 0;
+
+        // Init Admin
+        const admin = { id: 1, name: 'Admin', balance: 0, children: [], parentId: null, depth: 0 };
+        users.push(admin);
+        userMap.set(1, admin);
+
+        const treeRoot = document.getElementById('treeRoot');
+        const entryFeeInput = document.getElementById('entryFee');
+        const autoBtn = document.getElementById('autoBtn');
+
+        // --- CORE LOGIC ---
+        function registerUser(parentId) {
+            const fee = parseFloat(entryFeeInput.value);
+            if (fee <= 0) return alert('Geçersiz giriş ücreti');
+
+            const parent = userMap.get(parentId);
+            if (!parent) return;
+
+            const newUser = {
+                id: nextId,
+                name: `U-${nextId}`,
+                balance: 0,
+                children: [],
+                parentId: parentId,
+                depth: parent.depth + 1
+            };
+
+            // Update Data Structures
+            parent.children.push(newUser);
+            userMap.set(nextId, newUser);
+            if (newUser.depth > maxDepth) maxDepth = newUser.depth;
+            nextId++;
+
+            // Distribute
+            const distributed = distributeCommission(newUser, parent, fee);
+            totalDistributedMoney += distributed;
+
+            // UI Updates
+            updateStats();
+            renderTree();
+        }
+
+        function distributeCommission(newUser, inviter, amount) {
+            // Returns total distributed amount
+            let totalDist = 0;
+
+            // 1. Direct Invite (50%)
+            const directShare = amount * 0.50;
+            updateBalance(inviter.id, directShare);
+            totalDist += directShare;
+
+            // 2. Admin Fixed Tax (25%)
+            const adminShare = amount * 0.25;
+            updateBalance(1, adminShare);
+            totalDist += adminShare;
+
+            // 3. Upline Distribution (Remaining 25%)
+            let pool = amount * 0.25;
+            let current = userMap.get(inviter.parentId); // Start from inviter's parent
+
+            // Optimization for bulk: Calculate first, then log if single mode
+            // For now, simpler implementation
+
+            let share = pool / 2;
+
+            while (current) {
+                if (share < 0.01) {
+                    updateBalance(1, pool); // Give remaining pool to Admin
+                    totalDist += pool;
+                    pool = 0;
+                    break;
+                }
+
+                updateBalance(current.id, share);
+                totalDist += share;
+                pool -= share;
+                share = share / 2;
+
+                if (current.id === 1) {
+                    // Admin collects remaining dust
+                    if (pool > 0) {
+                        updateBalance(1, pool);
+                        totalDist += pool;
+                    }
+                    break;
+                }
+
+                current = userMap.get(current.parentId);
+            }
+            // If loop ended and not reached Admin (impossible since root is Admin, but for safety)
+            if (pool > 0 && (!current || current.id !== 1)) {
+                updateBalance(1, pool);
+                totalDist += pool;
+            }
+
+            return totalDist;
+        }
+
+        function updateBalance(userId, amount) {
+            const u = userMap.get(userId);
+            if (u) u.balance += amount;
+        }
+
+        // --- BULK SIMULATION ---
+        async function runAutoSimulation() {
+            const count = parseInt(document.getElementById('autoCount').value);
+            if (!count || count <= 0) return;
+
+            autoBtn.disabled = true;
+            autoBtn.innerText = 'Çalışıyor...';
+            autoBtn.classList.add('opacity-50');
+
+            // Set timeout to allow UI to update button state
+            setTimeout(() => {
+                const startTime = performance.now();
+                const fee = parseFloat(entryFeeInput.value);
+
+                // Get all current valid IDs to pick random parents from
+                // We convert map keys to array once, then append as we go for better random distribution
+                // But for 1000s, map.size is fine.
+                // To simulate "growth", we should pick from existing users.
+                // For performance, we can maintain an array of IDs.
+                let availableParentIds = Array.from(userMap.keys());
+
+                for (let i = 0; i < count; i++) {
+                    // Pick random parent
+                    const randomIndex = Math.floor(Math.random() * availableParentIds.length);
+                    const parentId = availableParentIds[randomIndex];
+                    const parent = userMap.get(parentId);
+
+                    const newUser = {
+                        id: nextId,
+                        name: `U-${nextId}`,
+                        balance: 0,
+                        children: [],
+                        parentId: parentId,
+                        depth: parent.depth + 1
+                    };
+
+                    parent.children.push(newUser);
+                    userMap.set(nextId, newUser);
+                    if (newUser.depth > maxDepth) maxDepth = newUser.depth;
+                    availableParentIds.push(nextId); // New user can now be a parent
+
+                    const distributed = distributeBulk(newUser, parent, fee);
+                    totalDistributedMoney += distributed;
+
+                    nextId++;
+                }
+
+                // const endTime = performance.now();
+                // addLog(`<strong>SİMÜLASYON TAMAMLANDI</strong><br>${count} kişi eklendi.<br>Süre: ${(endTime - startTime).toFixed(0)} ms`);
+
+                updateStats();
+                renderTree();
+
+                autoBtn.disabled = false;
+                autoBtn.innerText = 'Başlat';
+                autoBtn.classList.remove('opacity-50');
+            }, 50);
+        }
+
+        // Optimized distribution for bulk (no logging)
+        function distributeBulk(newUser, inviter, amount) {
+            let totalDist = 0;
+            const directShare = amount * 0.50;
+            inviter.balance += directShare;
+            totalDist += directShare;
+
+            const adminShare = amount * 0.25;
+            userMap.get(1).balance += adminShare;
+            totalDist += adminShare;
+
+            let pool = amount * 0.25;
+            let current = userMap.get(inviter.parentId);
+            let share = pool / 2;
+
+            while (current) {
+                if (share < 0.01) {
+                    userMap.get(1).balance += pool;
+                    totalDist += pool;
+                    pool = 0;
+                    break;
+                }
+                current.balance += share;
+                totalDist += share;
+                pool -= share;
+                share = share / 2;
+
+                if (current.id === 1) {
+                    if (pool > 0) {
+                        userMap.get(1).balance += pool;
+                        totalDist += pool;
+                    }
+                    break;
+                }
+                current = userMap.get(current.parentId);
+            }
+            if (pool > 0) {
+                userMap.get(1).balance += pool;
+                totalDist += pool;
+            }
+            return totalDist;
+        }
+
+        // --- UI & RENDERING ---
+
+        function buildTreeHtml(user) {
+            // Only render deep enough to be visible? No, render all for now but maybe limit text
+            const hasChildren = user.children.length > 0;
+            const isAdmin = user.id === 1;
+
+            // If user has NO children, use specific class for faster rendering?
+
+            let html = `
+                <li>
+                    <div class="node ${isAdmin ? 'admin' : ''}" onpointerdown="handleNodeClick(event, ${user.id})">
+                        <div class="name">${user.name}</div>
+                        <div class="balance">${formatCurrency(user.balance)}</div>
+                        <div class="add-btn">+</div>
+                    </div>
+            `;
+
+            if (hasChildren) {
+                html += `<ul>`;
+                for (let child of user.children) {
+                    html += buildTreeHtml(child);
+                }
+                html += `</ul>`;
+            }
+
+            html += `</li>`;
+            return html;
+        }
+
+        // We use onpointerdown to separate drag from click
+        let isDragging = false;
+        function handleNodeClick(e, id) {
+            if (isDragging) return;
+            // Need small delay to check if it was a drag or click
+            // But since drag logic is on container, a simple click usually works.
+            // However, touch drag often triggers click.
+            // Let's rely on logic: if mouse didn't move much.
+            registerUser(id);
+        }
+
+        function renderTree() {
+            // Check if tree is too huge (>2000 nodes could lag DOM)
+            // For now simple innerHTML
+            if (userMap.size > 5000) {
+                treeRoot.innerHTML = '<div class="text-white p-4">Ağaç çok büyük, sadece istatistikler gösteriliyor.</div>';
+                return;
+            }
+            const html = '<ul>' + buildTreeHtml(users[0]) + '</ul>';
+            treeRoot.innerHTML = html;
+        }
+
+        function updateStats() {
+            document.getElementById('statMembers').innerText = formatCurrency(userMap.size);
+            document.getElementById('statDistributed').innerText = formatCurrency(totalDistributedMoney) + ' Kr';
+            document.getElementById('statAdmin').innerText = formatCurrency(userMap.get(1).balance);
+            document.getElementById('statDepth').innerText = formatCurrency(maxDepth);
+        }
+
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('overlay');
+            sidebar.classList.toggle('active');
+            overlay.classList.toggle('active');
+        }
+
+        // --- PAN & ZOOM (MOBILE FRIENDLY) ---
+        const stag = document.getElementById('dragArea');
+        const container = document.getElementById('treeContainer');
+
+        let scale = 1;
+        let panning = false;
+        let pointX = 0;
+        let pointY = 0;
+        let startX = 0;
+        let startY = 0;
+        let transformX = 0;
+        let transformY = 0;
+
+        // Pointer events for universal touch/mouse support
+        stag.onpointerdown = function (e) {
+            // Ignore if clicked on a button or input
+            if (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
+
+            panning = true;
+            startX = e.clientX - transformX;
+            startY = e.clientY - transformY;
+            stag.setPointerCapture(e.pointerId);
+            stag.classList.add('is-dragging');
+            isDragging = false; // Reset our click check flag
+        }
+
+        stag.onpointermove = function (e) {
+            if (!panning) return;
+            e.preventDefault();
+            isDragging = true; // We are definitively dragging now
+            transformX = e.clientX - startX;
+            transformY = e.clientY - startY;
+            applyTransform();
+        }
+
+        stag.onpointerup = function (e) {
+            panning = false;
+            stag.releasePointerCapture(e.pointerId);
+            setTimeout(() => stag.classList.remove('is-dragging'), 50); // Delay removal so clicks can check it
+        }
+
+        function zoom(delta) {
+            scale += delta;
+            if (scale < 0.2) scale = 0.2;
+            if (scale > 3) scale = 3;
+            applyTransform();
+        }
+
+        function resetView() {
+            scale = 1;
+            transformX = 0;
+            transformY = 0;
+            applyTransform();
+        }
+
+        function applyTransform() {
+            container.style.transform = `translate(${transformX}px, ${transformY}px) scale(${scale})`;
+        }
+
+        function formatCurrency(n) {
+            // "155,256" requested formatter
+            // Using en-US brings commas. maximumFractionDigits: 0 means no decimals if not needed
+            // If they want exactly 155,256 for integer, this works.
+            return n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+        }
+
+        // Initial Render
+        renderTree();
+
+    </script>
+</body>
+
+</html>
